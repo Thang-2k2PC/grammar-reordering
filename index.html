@@ -1,0 +1,1094 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cross-Sentence Grammar Reordering Exercise</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Inter Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #1e293b;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Word box styling and smooth transitions */
+        .word-box {
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
+                        box-shadow 0.16s ease,
+                        background-color 0.2s ease,
+                        border-color 0.2s ease;
+        }
+
+        .word-box:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 14px -3px rgba(15, 23, 42, 0.12);
+        }
+
+        /* Three-state color system */
+        .state-green {
+            background-color: #dcfce7;
+            border-color: #16a34a;
+            color: #14532d;
+        }
+
+        .state-red {
+            background-color: #fee2e2;
+            border-color: #dc2626;
+            color: #7f1d1d;
+        }
+
+        .state-grey {
+            background-color: #e2e8f0;
+            border-color: #64748b;
+            color: #1e293b;
+        }
+
+        /* Active click-to-swap selection ring */
+        .word-box.is-selected {
+            outline: 3px solid #2563eb;
+            outline-offset: 2px;
+            transform: translateY(-3px) scale(1.04);
+            box-shadow: 0 10px 20px -4px rgba(37, 99, 235, 0.35);
+            z-index: 20;
+        }
+
+        /* Source box while dragging */
+        .word-box.is-dragging-source {
+            opacity: 0.35;
+            transform: scale(0.95);
+        }
+
+        /* Target drop highlight across any sentence */
+        .word-box.is-drop-target {
+            outline: 3px dashed #2563eb;
+            outline-offset: 2px;
+            transform: scale(1.05);
+            box-shadow: 0 8px 18px -4px rgba(37, 99, 235, 0.28);
+            z-index: 15;
+        }
+
+        /* Hint pop animation */
+        @keyframes hintPop {
+            0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.75); }
+            50% { transform: scale(1.09); box-shadow: 0 0 0 9px rgba(22, 163, 74, 0); }
+            100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(22, 163, 74, 0); }
+        }
+
+        .animate-hint {
+            animation: hintPop 0.6s ease-out;
+        }
+
+        /* Banner entrance animation */
+        @keyframes bannerSlideIn {
+            0% { opacity: 0; transform: translateY(-10px) scale(0.98); }
+            100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        .animate-banner {
+            animation: bannerSlideIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Floating drag clone */
+        #drag-ghost {
+            position: fixed;
+            pointer-events: none;
+            z-index: 9999;
+            transform: translate(-50%, -50%) scale(1.06);
+            box-shadow: 0 16px 30px -6px rgba(15, 23, 42, 0.28);
+            opacity: 0.96;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-b from-slate-100 via-slate-50 to-sky-50/50 pb-16">
+
+    <!-- Confetti Canvas (active when all 47 boxes are green) -->
+    <canvas id="confetti-canvas" class="fixed inset-0 pointer-events-none z-50 hidden"></canvas>
+
+    <!-- Main Container -->
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 pt-6 sm:pt-10">
+
+        <!-- Educational Header & Three-State Legend -->
+        <header class="bg-white rounded-2xl shadow-sm border border-slate-200/90 p-5 sm:p-7 mb-6">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div>
+                    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/70 text-xs font-bold tracking-wide uppercase mb-2">
+                        <span>English Grammar</span>
+                        <span>&bull;</span>
+                        <span>Cross-Sentence Reordering</span>
+                    </div>
+                    <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                        Cross-Sentence Word Reordering
+                    </h1>
+                    <p class="text-slate-600 text-sm sm:text-base mt-1.5 max-w-2xl">
+                        Words are mixed up <strong class="font-semibold text-slate-800">within each sentence AND across different sentences</strong>.
+                        Drag and drop boxes—or click any two boxes across any rows—to swap them into their right sentences and positions.
+                    </p>
+                </div>
+
+                <!-- Overall Progress & Mix Up All Control -->
+                <div class="flex flex-row md:flex-col items-center md:items-end justify-between gap-3 pt-3 md:pt-0 border-t md:border-t-0 border-slate-100 shrink-0">
+                    <div id="overall-progress" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-800 font-semibold text-sm border border-slate-200">
+                        <span id="overall-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                        <span id="overall-progress-text">0 / 4 Sentences &bull; 0 / 47 Words</span>
+                    </div>
+                    <button
+                        id="mix-up-all-btn"
+                        type="button"
+                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
+                    >
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        Mix Up All
+                    </button>
+                </div>
+            </div>
+
+            <!-- Prominent 3-Item Color Legend -->
+            <div class="mt-5 pt-4 border-t border-slate-100">
+                <div class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5">
+                    Three-State Color Feedback Guide
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <!-- Green Legend -->
+                    <div class="flex items-center gap-3 p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                        <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg state-green border-2 shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.75" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                            </svg>
+                        </span>
+                        <div class="text-xs sm:text-sm leading-snug">
+                            <div class="font-bold text-emerald-950">Green: Correct</div>
+                            <div class="text-emerald-800">Right sentence &amp; exact position</div>
+                        </div>
+                    </div>
+
+                    <!-- Red Legend -->
+                    <div class="flex items-center gap-3 p-2.5 rounded-xl bg-red-50/70 border border-red-200">
+                        <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg state-red border-2 shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                            </svg>
+                        </span>
+                        <div class="text-xs sm:text-sm leading-snug">
+                            <div class="font-bold text-red-950">Red: Wrong Order</div>
+                            <div class="text-red-800">Right sentence, incorrect position</div>
+                        </div>
+                    </div>
+
+                    <!-- Grey Legend -->
+                    <div class="flex items-center gap-3 p-2.5 rounded-xl bg-slate-100/90 border border-slate-300">
+                        <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg state-grey border-2 shrink-0">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+                            </svg>
+                        </span>
+                        <div class="text-xs sm:text-sm leading-snug">
+                            <div class="font-bold text-slate-900">Grey: Wrong Sentence</div>
+                            <div class="text-slate-700">Wrong sentence &amp; wrong order</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Active Selection Helper Pill (shown when a box is clicked for swap) -->
+        <div
+            id="selection-banner"
+            class="hidden mb-4 px-4 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-sm flex items-center justify-between gap-3"
+            role="status"
+            aria-live="polite"
+        >
+            <div class="flex items-center gap-2 flex-wrap">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-600 text-white text-xs font-bold">SELECTED</span>
+                <span>
+                    Selected <strong id="selected-word-label" class="font-extrabold"></strong> from Sentence <span id="selected-sentence-label" class="font-bold"></span>.
+                    Click any box in <em>any sentence</em> to swap, or click it again to cancel.
+                </span>
+            </div>
+            <button
+                id="cancel-selection-btn"
+                type="button"
+                class="text-xs font-bold text-blue-700 hover:text-blue-900 underline shrink-0 cursor-pointer"
+            >
+                Cancel
+            </button>
+        </div>
+
+        <!-- Celebration Completion Banner (hidden until all 47 boxes are green) -->
+        <div
+            id="completion-banner"
+            class="hidden mb-6 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-green-600 p-5 sm:p-6 text-white shadow-lg shadow-emerald-200/80 animate-banner"
+            role="status"
+            aria-live="polite"
+        >
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div class="flex items-center gap-3.5 text-center sm:text-left">
+                    <div class="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-2xl shrink-0">
+                        &#127881;
+                    </div>
+                    <div>
+                        <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight">
+                            Brilliant Work! All 47 Words Are Green!
+                        </h2>
+                        <p class="text-emerald-50 text-sm sm:text-base mt-0.5">
+                            Every word is back in its right sentence and exact grammatical order.
+                        </p>
+                    </div>
+                </div>
+                <button
+                    id="play-again-btn"
+                    type="button"
+                    class="px-4 py-2.5 rounded-xl bg-white text-emerald-800 hover:bg-emerald-50 font-bold text-sm shadow-sm transition-colors shrink-0 cursor-pointer"
+                >
+                    Mix Up &amp; Play Again
+                </button>
+            </div>
+        </div>
+
+        <!-- Sentence Cards Container -->
+        <main id="exercises-container" class="space-y-5">
+            <!-- Dynamically rendered 4 sentence cards -->
+        </main>
+
+    </div>
+
+    <script>
+        /**
+         * Cross-Sentence English Grammar Reordering Exercise
+         * - Words are scrambled both within each sentence and across the 4 sentences.
+         * - Real-time 3-state evaluation (Green = exact sentence & position,
+         *   Red = right sentence but wrong position, Grey = wrong sentence & position)
+         *   using multiset frequency counting so duplicate words are scored accurately.
+         * - Supports cross-sentence & intra-sentence Drag-and-Drop (mouse + touch)
+         *   and Click/Tap-to-Swap.
+         */
+
+        // Exact 4 target sentences (preserving capitalization and attached punctuation)
+        // Counts: S1 = 10, S2 = 12, S3 = 13, S4 = 12 (Total = 47 boxes)
+        const TARGET_SENTENCES = [
+            "If I were a bird, I would be a dove.",
+            "If I were a flower, I would be a bunch of sunflowers.",
+            "If I were a cloud, I would be a bank of warm clouds.",
+            "If I will be a person, I will sacrifice for my country."
+        ];
+
+        const TARGET_WORDS = TARGET_SENTENCES.map(sentence => sentence.split(" "));
+
+        // Distinctive words prioritized for cross-sentence mixing so students clearly see grey boxes
+        const DISTINCTIVE_WORDS = new Set([
+            "bird,", "flower,", "cloud,", "person,",
+            "dove.", "sunflowers.", "clouds.", "country.",
+            "bunch", "bank", "warm", "sacrifice", "will", "were"
+        ]);
+
+        // Application state
+        const state = {
+            currentWords: [], // 2D array: [sentenceIndex][wordIndex]
+            selected: null,   // { sentenceIndex, wordIndex } or null
+            hintedBox: null,  // { sentenceIndex, wordIndex } or null
+            allCompletedShown: false
+        };
+
+        // Unified pointer drag state
+        const dragState = {
+            active: false,
+            started: false,
+            pointerId: null,
+            sourceSentence: null,
+            sourceWord: null,
+            startX: 0,
+            startY: 0,
+            ghostEl: null,
+            sourceEl: null,
+            targetSentence: null,
+            targetWord: null
+        };
+
+        /**
+         * Helper: Fisher-Yates in-place shuffle
+         */
+        function shuffleArray(arr) {
+            for (let i = arr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        }
+
+        /**
+         * Generates a cross-sentence and intra-sentence scramble where:
+         * 1. Around 3–4 words per sentence are swapped across sentence boundaries
+         *    (deliberately moving distinctive words like bird,, flower,, cloud,, person,,
+         *    dove., sunflowers., clouds., country., bunch, bank, warm, sacrifice, will, were).
+         * 2. Each sentence's internal order is scrambled so 0 boxes start in their solved (green) slots.
+         */
+        function generateCrossSentenceScramble() {
+            for (let outerAttempt = 0; outerAttempt < 80; outerAttempt++) {
+                // Deep copy target words
+                const rows = TARGET_WORDS.map(words => [...words]);
+
+                // Step 1: Select 3 or 4 candidate indices per sentence (prioritizing distinctive words)
+                const crossPool = []; // { sIdx, wIdx, word }
+
+                rows.forEach((row, sIdx) => {
+                    const distinctiveIndices = [];
+                    const otherIndices = [];
+
+                    row.forEach((w, wIdx) => {
+                        if (DISTINCTIVE_WORDS.has(w)) {
+                            distinctiveIndices.push(wIdx);
+                        } else {
+                            otherIndices.push(wIdx);
+                        }
+                    });
+
+                    shuffleArray(distinctiveIndices);
+                    shuffleArray(otherIndices);
+
+                    const quota = Math.random() < 0.5 ? 3 : 4;
+                    const chosen = distinctiveIndices.concat(otherIndices).slice(0, quota);
+
+                    chosen.forEach(wIdx => {
+                        crossPool.push({
+                            sIdx,
+                            wIdx,
+                            word: row[wIdx]
+                        });
+                    });
+                });
+
+                // Step 2: Derange crossPool so every chosen slot receives a word from a DIFFERENT sentence
+                // and preferably a different word string so it evaluates as GREY.
+                const poolWords = crossPool.map(item => item.word);
+                let bestPerm = null;
+                let bestGreyScore = -1;
+
+                for (let attempt = 0; attempt < 250; attempt++) {
+                    const perm = shuffleArray([...poolWords]);
+                    let validCross = true;
+                    let greyScore = 0;
+
+                    for (let i = 0; i < crossPool.length; i++) {
+                        const destSentence = crossPool[i].sIdx;
+                        const incomingWord = perm[i];
+                        // Ensure it actually came from another sentence slot (not the same word)
+                        if (incomingWord === crossPool[i].word) {
+                            validCross = false;
+                            break;
+                        }
+                        if (!TARGET_WORDS[destSentence].includes(incomingWord)) {
+                            greyScore += 2;
+                        } else {
+                            greyScore += 1;
+                        }
+                    }
+
+                    if (validCross && greyScore > bestGreyScore) {
+                        bestGreyScore = greyScore;
+                        bestPerm = perm;
+                    }
+                }
+
+                if (!bestPerm) continue;
+
+                // Apply cross-sentence swaps
+                crossPool.forEach((slot, i) => {
+                    rows[slot.sIdx][slot.wIdx] = bestPerm[i];
+                });
+
+                // Step 3: Intra-sentence derangement so 0 boxes start in their exact green position
+                let allZeroGreen = true;
+                for (let sIdx = 0; sIdx < rows.length; sIdx++) {
+                    const row = rows[sIdx];
+                    const targetRow = TARGET_WORDS[sIdx];
+                    let solvedRow = false;
+
+                    for (let tries = 0; tries < 150; tries++) {
+                        shuffleArray(row);
+                        let greenCount = 0;
+                        for (let wIdx = 0; wIdx < row.length; wIdx++) {
+                            if (row[wIdx] === targetRow[wIdx]) {
+                                greenCount++;
+                            }
+                        }
+                        if (greenCount === 0) {
+                            solvedRow = true;
+                            break;
+                        }
+                    }
+
+                    if (!solvedRow) {
+                        allZeroGreen = false;
+                        break;
+                    }
+                }
+
+                if (allZeroGreen) {
+                    return rows;
+                }
+            }
+
+            // Fallback (guaranteed valid permutation of all 47 words)
+            const fallback = TARGET_WORDS.map(w => [...w]);
+            return fallback;
+        }
+
+        /**
+         * Evaluates all 4 sentences using multiset/frequency matching:
+         * Pass 1: Identify exact positional matches -> 'green'.
+         *         Build remaining needed word multiset for each sentence S.
+         * Pass 2: For each non-green box at [S][i], if remainingNeeded[S][word] > 0,
+         *         mark as 'red' and decrement remainingNeeded[S][word]; otherwise mark 'grey'.
+         */
+        function evaluateAllSentences() {
+            return state.currentWords.map((row, sIdx) => {
+                const targetRow = TARGET_WORDS[sIdx];
+                const states = new Array(row.length).fill(null);
+                const remainingNeeded = Object.create(null);
+
+                // Pass 1: Green exact matches & collect remaining needed counts
+                for (let i = 0; i < row.length; i++) {
+                    if (row[i] === targetRow[i]) {
+                        states[i] = "green";
+                    } else {
+                        const neededWord = targetRow[i];
+                        remainingNeeded[neededWord] = (remainingNeeded[neededWord] || 0) + 1;
+                    }
+                }
+
+                // Pass 2: Classify non-green boxes as 'red' or 'grey'
+                for (let i = 0; i < row.length; i++) {
+                    if (states[i] === "green") continue;
+
+                    const word = row[i];
+                    if (remainingNeeded[word] && remainingNeeded[word] > 0) {
+                        states[i] = "red";
+                        remainingNeeded[word]--;
+                    } else {
+                        states[i] = "grey";
+                    }
+                }
+
+                return states;
+            });
+        }
+
+        /**
+         * Initializes or re-scrambles the entire exercise.
+         */
+        function initExercise() {
+            state.currentWords = generateCrossSentenceScramble();
+            state.selected = null;
+            state.hintedBox = null;
+            state.allCompletedShown = false;
+
+            hideCompletionBanner();
+            updateSelectionBanner();
+            renderAll();
+        }
+
+        /**
+         * Swaps any two word boxes (within the same sentence or across different sentences).
+         */
+        function swapBoxes(sA, wA, sB, wB) {
+            if (sA === sB && wA === wB) return;
+
+            const temp = state.currentWords[sA][wA];
+            state.currentWords[sA][wA] = state.currentWords[sB][wB];
+            state.currentWords[sB][wB] = temp;
+
+            state.selected = null;
+            state.hintedBox = null;
+
+            updateSelectionBanner();
+            renderAll();
+        }
+
+        /**
+         * Smart Hint for Sentence S:
+         * Finds the first non-green slot i in Sentence S, locates a non-green box
+         * containing TARGET_WORDS[S][i] anywhere across all 4 sentences (preferring
+         * a box from another sentence if available, or within the same sentence),
+         * and swaps it directly into slot [S][i].
+         */
+        function applySmartHint(sentenceIndex) {
+            const evaluations = evaluateAllSentences();
+            const rowStates = evaluations[sentenceIndex];
+            const targetRow = TARGET_WORDS[sentenceIndex];
+
+            // Find first non-green index in this sentence
+            const targetSlot = rowStates.findIndex(st => st !== "green");
+            if (targetSlot === -1) return; // Sentence already solved
+
+            const neededWord = targetRow[targetSlot];
+
+            // Collect all non-green donor positions across all 4 sentences that hold neededWord
+            const candidates = [];
+            for (let s = 0; s < state.currentWords.length; s++) {
+                for (let w = 0; w < state.currentWords[s].length; w++) {
+                    if (s === sentenceIndex && w === targetSlot) continue;
+                    if (evaluations[s][w] !== "green" && state.currentWords[s][w] === neededWord) {
+                        candidates.push({ s, w, sameSentence: s === sentenceIndex });
+                    }
+                }
+            }
+
+            if (candidates.length === 0) return;
+
+            // Prefer pulling a grey/misplaced word from another sentence first if one exists, otherwise same sentence
+            candidates.sort((a, b) => Number(a.sameSentence) - Number(b.sameSentence));
+            const donor = candidates[0];
+
+            // Perform swap
+            const temp = state.currentWords[sentenceIndex][targetSlot];
+            state.currentWords[sentenceIndex][targetSlot] = state.currentWords[donor.s][donor.w];
+            state.currentWords[donor.s][donor.w] = temp;
+
+            state.selected = null;
+            state.hintedBox = { sentenceIndex, wordIndex: targetSlot };
+
+            updateSelectionBanner();
+            renderAll();
+
+            setTimeout(() => {
+                state.hintedBox = null;
+            }, 650);
+        }
+
+        /**
+         * Renders all 4 sentence cards and updates global progress.
+         */
+        function renderAll() {
+            const container = document.getElementById("exercises-container");
+            const evaluations = evaluateAllSentences();
+
+            container.innerHTML = "";
+
+            let totalBoxes = 0;
+            let totalGreenBoxes = 0;
+            let solvedSentences = 0;
+
+            state.currentWords.forEach((words, sIdx) => {
+                const rowStates = evaluations[sIdx];
+                const greenCount = rowStates.filter(st => st === "green").length;
+                const redCount = rowStates.filter(st => st === "red").length;
+                const greyCount = rowStates.filter(st => st === "grey").length;
+                const isSolved = greenCount === words.length;
+
+                totalBoxes += words.length;
+                totalGreenBoxes += greenCount;
+                if (isSolved) solvedSentences++;
+
+                const card = document.createElement("section");
+                card.id = `sentence-card-${sIdx}`;
+                card.className = isSolved
+                    ? "bg-white rounded-2xl shadow-sm border-2 border-emerald-500 p-5 sm:p-6 transition-all"
+                    : "bg-white rounded-2xl shadow-sm border border-slate-200/90 p-5 sm:p-6 transition-all";
+
+                card.innerHTML = `
+                    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                        <div class="flex items-center gap-2.5 flex-wrap">
+                            <span class="inline-flex items-center justify-center w-8 h-8 rounded-xl ${
+                                isSolved ? "bg-emerald-600 text-white" : "bg-slate-900 text-white"
+                            } font-bold text-sm">
+                                ${sIdx + 1}
+                            </span>
+                            <h2 class="text-base sm:text-lg font-bold text-slate-900">
+                                Sentence ${sIdx + 1}
+                            </h2>
+                            <span class="text-xs font-medium text-slate-500">
+                                (${words.length} boxes)
+                            </span>
+
+                            ${
+                                isSolved
+                                    ? `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-extrabold">
+                                           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.75" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                                           Solved!
+                                       </span>`
+                                    : `<div class="flex items-center gap-1.5 flex-wrap text-xs font-bold">
+                                           <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300" title="Correct sentence & exact order">
+                                               <span class="w-2 h-2 rounded-full bg-emerald-600"></span>
+                                               ${greenCount} Green
+                                           </span>
+                                           <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-100 text-red-900 border border-red-300" title="Right sentence, wrong order">
+                                               <span class="w-2 h-2 rounded-full bg-red-600"></span>
+                                               ${redCount} Red
+                                           </span>
+                                           <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-800 border border-slate-400" title="Wrong sentence & wrong order">
+                                               <span class="w-2 h-2 rounded-full bg-slate-600"></span>
+                                               ${greyCount} Grey
+                                           </span>
+                                       </div>`
+                            }
+                        </div>
+
+                        <!-- Per-sentence Smart Hint button -->
+                        <button
+                            type="button"
+                            data-action="smart-hint"
+                            data-sentence="${sIdx}"
+                            ${isSolved ? "disabled" : ""}
+                            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border transition-colors ${
+                                isSolved
+                                    ? "bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed"
+                                    : "bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 cursor-pointer"
+                            }"
+                            title="Swap the first non-green word in this sentence with the required word from wherever it is"
+                        >
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                            </svg>
+                            Smart Hint
+                        </button>
+                    </div>
+
+                    <!-- Word Boxes Container -->
+                    <div
+                        class="word-list flex flex-wrap gap-2.5 sm:gap-3 p-3.5 sm:p-4 rounded-xl bg-slate-50 border border-slate-200/80 min-h-[76px] items-center"
+                        data-sentence-list="${sIdx}"
+                    ></div>
+                `;
+
+                const listEl = card.querySelector(".word-list");
+
+                words.forEach((word, wIdx) => {
+                    const boxState = rowStates[wIdx]; // 'green' | 'red' | 'grey'
+                    const isSelected =
+                        state.selected &&
+                        state.selected.sentenceIndex === sIdx &&
+                        state.selected.wordIndex === wIdx;
+                    const isHinted =
+                        state.hintedBox &&
+                        state.hintedBox.sentenceIndex === sIdx &&
+                        state.hintedBox.wordIndex === wIdx;
+
+                    const box = document.createElement("button");
+                    box.type = "button";
+                    box.dataset.sentenceIndex = sIdx;
+                    box.dataset.wordIndex = wIdx;
+
+                    const stateDescriptions = {
+                        green: "Green: correct sentence and exact order",
+                        red: "Red: correct sentence, wrong order",
+                        grey: "Grey: wrong sentence and wrong order"
+                    };
+
+                    box.setAttribute(
+                        "aria-label",
+                        `Sentence ${sIdx + 1}, Box ${wIdx + 1}: ${word}. ${stateDescriptions[boxState]}.`
+                    );
+
+                    // Small state icon SVG for clear visual distinction
+                    let stateIconSvg = "";
+                    if (boxState === "green") {
+                        stateIconSvg = `
+                            <svg class="w-3.5 h-3.5 text-emerald-700 shrink-0" fill="none" stroke="currentColor" stroke-width="2.75" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                            </svg>`;
+                    } else if (boxState === "red") {
+                        stateIconSvg = `
+                            <svg class="w-3.5 h-3.5 text-red-700 shrink-0" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                            </svg>`;
+                    } else {
+                        stateIconSvg = `
+                            <svg class="w-3.5 h-3.5 text-slate-600 shrink-0" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+                            </svg>`;
+                    }
+
+                    box.className = [
+                        "word-box",
+                        "relative inline-flex items-center gap-1.5",
+                        "px-3.5 py-2.5 sm:px-4 sm:py-2.5",
+                        "rounded-xl border-2 font-semibold text-base sm:text-lg leading-none",
+                        "shadow-sm cursor-grab active:cursor-grabbing",
+                        `state-${boxState}`,
+                        isSelected ? "is-selected" : "",
+                        isHinted ? "animate-hint" : ""
+                    ].join(" ");
+
+                    box.innerHTML = `
+                        ${stateIconSvg}
+                        <span>${escapeHtml(word)}</span>
+                        ${
+                            isSelected
+                                ? `<span class="absolute -top-2.5 -right-2 px-1.5 py-0.5 rounded-md bg-blue-600 text-white text-[10px] font-extrabold tracking-wide shadow">SWAP</span>`
+                                : ""
+                        }
+                    `;
+
+                    // Pointer-based drag & click-to-swap
+                    box.addEventListener("pointerdown", handlePointerDown);
+
+                    // Native HTML5 Drag-and-Drop support as well
+                    box.setAttribute("draggable", "true");
+                    box.addEventListener("dragstart", handleHtml5DragStart);
+                    box.addEventListener("dragover", handleHtml5DragOver);
+                    box.addEventListener("dragleave", handleHtml5DragLeave);
+                    box.addEventListener("drop", handleHtml5Drop);
+                    box.addEventListener("dragend", handleHtml5DragEnd);
+
+                    listEl.appendChild(box);
+                });
+
+                card.querySelector('[data-action="smart-hint"]').addEventListener("click", () => {
+                    applySmartHint(sIdx);
+                });
+
+                container.appendChild(card);
+            });
+
+            updateOverallProgress(solvedSentences, state.currentWords.length, totalGreenBoxes, totalBoxes);
+        }
+
+        function escapeHtml(str) {
+            return str
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        /**
+         * Updates the top progress pill and triggers celebration when all 47 boxes are green.
+         */
+        function updateOverallProgress(solvedSentences, totalSentences, greenBoxes, totalBoxes) {
+            const progressText = document.getElementById("overall-progress-text");
+            const progressBadge = document.getElementById("overall-progress");
+            const dot = document.getElementById("overall-dot");
+
+            progressText.textContent = `${solvedSentences} / ${totalSentences} Sentences • ${greenBoxes} / ${totalBoxes} Words`;
+
+            if (greenBoxes === totalBoxes) {
+                progressBadge.className = "inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-100 text-emerald-950 font-semibold text-sm border border-emerald-300";
+                dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-600";
+                if (!state.allCompletedShown) {
+                    state.allCompletedShown = true;
+                    showCompletionBanner();
+                    launchConfetti();
+                }
+            } else {
+                progressBadge.className = "inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-800 font-semibold text-sm border border-slate-200";
+                dot.className = greenBoxes > 0
+                    ? "w-2.5 h-2.5 rounded-full bg-sky-500"
+                    : "w-2.5 h-2.5 rounded-full bg-amber-400";
+                state.allCompletedShown = false;
+                hideCompletionBanner();
+            }
+        }
+
+        function updateSelectionBanner() {
+            const banner = document.getElementById("selection-banner");
+            if (!state.selected) {
+                banner.classList.add("hidden");
+                return;
+            }
+
+            const { sentenceIndex, wordIndex } = state.selected;
+            const word = state.currentWords[sentenceIndex][wordIndex];
+            document.getElementById("selected-word-label").textContent = `"${word}"`;
+            document.getElementById("selected-sentence-label").textContent = String(sentenceIndex + 1);
+            banner.classList.remove("hidden");
+        }
+
+        function showCompletionBanner() {
+            document.getElementById("completion-banner").classList.remove("hidden");
+        }
+
+        function hideCompletionBanner() {
+            document.getElementById("completion-banner").classList.add("hidden");
+        }
+
+        /* =====================================================================
+         * Pointer-Based Cross-Sentence Drag & Drop + Click/Tap-to-Swap
+         * ===================================================================== */
+
+        function handlePointerDown(e) {
+            if (e.button !== 0 && e.pointerType === "mouse") return;
+
+            const box = e.currentTarget;
+            dragState.active = true;
+            dragState.started = false;
+            dragState.pointerId = e.pointerId;
+            dragState.sourceSentence = parseInt(box.dataset.sentenceIndex, 10);
+            dragState.sourceWord = parseInt(box.dataset.wordIndex, 10);
+            dragState.startX = e.clientX;
+            dragState.startY = e.clientY;
+            dragState.sourceEl = box;
+            dragState.targetSentence = null;
+            dragState.targetWord = null;
+
+            window.addEventListener("pointermove", handlePointerMove, { passive: false });
+            window.addEventListener("pointerup", handlePointerUp);
+            window.addEventListener("pointercancel", handlePointerUp);
+        }
+
+        function handlePointerMove(e) {
+            if (!dragState.active || e.pointerId !== dragState.pointerId) return;
+
+            const distance = Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY);
+            if (!dragState.started && distance >= 6) {
+                dragState.started = true;
+                startVisualDrag(e.clientX, e.clientY);
+            }
+
+            if (dragState.started) {
+                e.preventDefault();
+                updateVisualDrag(e.clientX, e.clientY);
+            }
+        }
+
+        function startVisualDrag(clientX, clientY) {
+            const sourceEl = dragState.sourceEl;
+            if (!sourceEl) return;
+
+            const ghost = sourceEl.cloneNode(true);
+            ghost.id = "drag-ghost";
+            ghost.classList.remove("is-selected");
+            ghost.style.left = `${clientX}px`;
+            ghost.style.top = `${clientY}px`;
+            document.body.appendChild(ghost);
+
+            dragState.ghostEl = ghost;
+            sourceEl.classList.add("is-dragging-source");
+        }
+
+        function updateVisualDrag(clientX, clientY) {
+            if (dragState.ghostEl) {
+                dragState.ghostEl.style.left = `${clientX}px`;
+                dragState.ghostEl.style.top = `${clientY}px`;
+            }
+
+            clearDropHighlights();
+
+            const elUnder = document.elementFromPoint(clientX, clientY);
+            const targetBox = elUnder ? elUnder.closest(".word-box") : null;
+
+            if (targetBox) {
+                const tSentence = parseInt(targetBox.dataset.sentenceIndex, 10);
+                const tWord = parseInt(targetBox.dataset.wordIndex, 10);
+
+                // Allow dropping onto ANY box in the SAME sentence OR a DIFFERENT sentence
+                if (!(tSentence === dragState.sourceSentence && tWord === dragState.sourceWord)) {
+                    dragState.targetSentence = tSentence;
+                    dragState.targetWord = tWord;
+                    targetBox.classList.add("is-drop-target");
+                    return;
+                }
+            }
+
+            dragState.targetSentence = null;
+            dragState.targetWord = null;
+        }
+
+        function clearDropHighlights() {
+            document.querySelectorAll(".word-box.is-drop-target").forEach(el => {
+                el.classList.remove("is-drop-target");
+            });
+        }
+
+        function handlePointerUp(e) {
+            if (!dragState.active || e.pointerId !== dragState.pointerId) return;
+
+            window.removeEventListener("pointermove", handlePointerMove);
+            window.removeEventListener("pointerup", handlePointerUp);
+            window.removeEventListener("pointercancel", handlePointerUp);
+
+            const wasDrag = dragState.started;
+            const sA = dragState.sourceSentence;
+            const wA = dragState.sourceWord;
+            const sB = dragState.targetSentence;
+            const wB = dragState.targetWord;
+
+            if (dragState.ghostEl) {
+                dragState.ghostEl.remove();
+                dragState.ghostEl = null;
+            }
+            if (dragState.sourceEl) {
+                dragState.sourceEl.classList.remove("is-dragging-source");
+                dragState.sourceEl = null;
+            }
+            clearDropHighlights();
+
+            dragState.active = false;
+            dragState.started = false;
+            dragState.pointerId = null;
+
+            if (wasDrag) {
+                if (sB !== null && wB !== null) {
+                    swapBoxes(sA, wA, sB, wB);
+                }
+            } else {
+                handleWordClick(sA, wA);
+            }
+        }
+
+        /* =====================================================================
+         * Native HTML5 Drag-and-Drop Handlers (for assistive/native drag support)
+         * ===================================================================== */
+
+        let html5DragSource = null;
+
+        function handleHtml5DragStart(e) {
+            // Prevent duplicate conflict when custom pointer drag is active
+            if (dragState.started) {
+                e.preventDefault();
+                return;
+            }
+            const box = e.currentTarget;
+            html5DragSource = {
+                sIdx: parseInt(box.dataset.sentenceIndex, 10),
+                wIdx: parseInt(box.dataset.wordIndex, 10)
+            };
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", JSON.stringify(html5DragSource));
+        }
+
+        function handleHtml5DragOver(e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            const box = e.currentTarget;
+            const tS = parseInt(box.dataset.sentenceIndex, 10);
+            const tW = parseInt(box.dataset.wordIndex, 10);
+            if (!html5DragSource || !(html5DragSource.sIdx === tS && html5DragSource.wIdx === tW)) {
+                box.classList.add("is-drop-target");
+            }
+        }
+
+        function handleHtml5DragLeave(e) {
+            e.currentTarget.classList.remove("is-drop-target");
+        }
+
+        function handleHtml5Drop(e) {
+            e.preventDefault();
+            const box = e.currentTarget;
+            box.classList.remove("is-drop-target");
+
+            if (!html5DragSource) return;
+            const tS = parseInt(box.dataset.sentenceIndex, 10);
+            const tW = parseInt(box.dataset.wordIndex, 10);
+            swapBoxes(html5DragSource.sIdx, html5DragSource.wIdx, tS, tW);
+            html5DragSource = null;
+        }
+
+        function handleHtml5DragEnd() {
+            clearDropHighlights();
+            html5DragSource = null;
+        }
+
+        /* =====================================================================
+         * Click / Tap-to-Swap Across Any Sentences
+         * ===================================================================== */
+
+        function handleWordClick(sentenceIndex, wordIndex) {
+            if (!state.selected) {
+                state.selected = { sentenceIndex, wordIndex };
+                updateSelectionBanner();
+                renderAll();
+                return;
+            }
+
+            // Clicking the same box deselects it
+            if (
+                state.selected.sentenceIndex === sentenceIndex &&
+                state.selected.wordIndex === wordIndex
+            ) {
+                state.selected = null;
+                updateSelectionBanner();
+                renderAll();
+                return;
+            }
+
+            // Clicking any second box (same sentence or different sentence) swaps them
+            swapBoxes(
+                state.selected.sentenceIndex,
+                state.selected.wordIndex,
+                sentenceIndex,
+                wordIndex
+            );
+        }
+
+        /* =====================================================================
+         * Celebration Confetti Animation
+         * ===================================================================== */
+
+        function launchConfetti() {
+            const canvas = document.getElementById("confetti-canvas");
+            const ctx = canvas.getContext("2d");
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            canvas.classList.remove("hidden");
+
+            const colors = ["#16a34a", "#2563eb", "#f59e0b", "#ec4899", "#8b5cf6"];
+            const particles = Array.from({ length: 95 }, () => ({
+                x: Math.random() * canvas.width,
+                y: -20 - Math.random() * 150,
+                w: 7 + Math.random() * 6,
+                h: 5 + Math.random() * 5,
+                vx: (Math.random() - 0.5) * 4.2,
+                vy: 2.6 + Math.random() * 4.5,
+                rot: Math.random() * Math.PI * 2,
+                vrot: (Math.random() - 0.5) * 0.2,
+                color: colors[Math.floor(Math.random() * colors.length)]
+            }));
+
+            let frame = 0;
+            function animate() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                let active = 0;
+
+                particles.forEach(p => {
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.rot += p.vrot;
+                    p.vy += 0.05;
+
+                    if (p.y < canvas.height + 30) {
+                        active++;
+                        ctx.save();
+                        ctx.translate(p.x, p.y);
+                        ctx.rotate(p.rot);
+                        ctx.fillStyle = p.color;
+                        ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+                        ctx.restore();
+                    }
+                });
+
+                frame++;
+                if (active > 0 && frame < 190) {
+                    requestAnimationFrame(animate);
+                } else {
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    canvas.classList.add("hidden");
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        // Global button bindings
+        document.getElementById("mix-up-all-btn").addEventListener("click", initExercise);
+        document.getElementById("play-again-btn").addEventListener("click", initExercise);
+        document.getElementById("cancel-selection-btn").addEventListener("click", () => {
+            state.selected = null;
+            updateSelectionBanner();
+            renderAll();
+        });
+
+        window.addEventListener("DOMContentLoaded", initExercise);
+    </script>
+</body>
+</html>
